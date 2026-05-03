@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
 
 const GITIGNORE = `.env
+linear-deliveries.json
 logs/
 worktrees/
 `;
@@ -21,7 +22,7 @@ const TEMPLATES: TemplateMetadata[] = [
   },
   {
     name: "simple-loop",
-    description: "Picks GitHub issues one by one and closes them",
+    description: "Picks backlog tasks one by one and closes them",
   },
   {
     name: "sequential-reviewer",
@@ -37,6 +38,11 @@ const TEMPLATES: TemplateMetadata[] = [
     name: "parallel-planner-with-review",
     description:
       "Plans parallelizable issues, executes with per-branch review, merges",
+  },
+  {
+    name: "linear-webhook-worker",
+    description:
+      "Starts a Linear webhook listener that runs agents for In Progress issues",
   },
 ];
 
@@ -255,6 +261,9 @@ RUN curl -fsSL https://raw.githubusercontent.com/steveyegge/beads/main/scripts/i
 
 RUN corepack enable`;
 
+const LINEAR_TOOLS = `# Linear backlog manager uses Node.js fetch and built-in crypto.
+# No additional CLI tools are required.`;
+
 const BACKLOG_MANAGER_REGISTRY: BacklogManagerEntry[] = [
   {
     name: "github-issues",
@@ -278,6 +287,31 @@ GH_TOKEN=`,
       BACKLOG_MANAGER_TOOLS: BEADS_TOOLS,
     },
     envExample: "",
+  },
+  {
+    name: "linear",
+    label: "Linear",
+    templateArgs: {
+      LIST_TASKS_COMMAND: "node .sandcastle/linear-cli.mjs list-ready",
+      VIEW_TASK_COMMAND: "node .sandcastle/linear-cli.mjs view <ID>",
+      CLOSE_TASK_COMMAND: "node .sandcastle/linear-cli.mjs close <ID>",
+      BACKLOG_MANAGER_TOOLS: LINEAR_TOOLS,
+    },
+    envExample: `# Linear personal API key
+LINEAR_API_KEY=
+
+# Linear webhook signing secret
+LINEAR_WEBHOOK_SECRET=
+
+# Linear team key, e.g. ENG
+LINEAR_TEAM_KEY=
+
+# Workflow status names Sandcastle should react to and complete with
+LINEAR_IN_PROGRESS_STATUS=In Progress
+LINEAR_DONE_STATUS=Done
+
+# Optional Linear user UUID to assign claimed issues to
+LINEAR_AGENT_USER_ID=`,
   },
 ];
 
@@ -336,6 +370,19 @@ export function getNextStepsLines(
   template: string,
   mainFilename: string,
 ): string[] {
+  if (template === "linear-webhook-worker") {
+    return [
+      "Next steps:",
+      "1. Copy .sandcastle/.env.example to .sandcastle/.env and fill in the Linear and agent env vars",
+      '2. Add "sandcastle:linear": "npx tsx .sandcastle/' +
+        mainFilename +
+        '" to your package.json scripts',
+      "3. Expose http://localhost:8787/linear/webhook with a tunnel or deployed service",
+      "4. Create a Linear Issue webhook pointing at /linear/webhook",
+      "5. Move an issue in the configured team to the configured In Progress status",
+    ];
+  }
+
   if (template === "blank") {
     return [
       "Next steps:",
@@ -395,7 +442,6 @@ const COMPILED_FILE_EXTENSIONS = [
   ".js.map",
   ".d.ts",
   ".d.ts.map",
-  ".mjs",
   ".mjs.map",
   ".d.mts",
   ".d.mts.map",

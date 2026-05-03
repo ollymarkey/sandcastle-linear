@@ -1,0 +1,4 @@
+{
+  "name": "linear-webhook-worker",
+  "description": "Starts a Linear webhook listener that runs agents for In Progress issues"
+}

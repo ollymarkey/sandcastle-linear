@@ -592,17 +592,34 @@ Tell the agent to output your chosen string(s) in the prompt, and the orchestrat
 
 ### Templates
 
-`sandcastle init` prompts you to choose a sandbox provider (Docker or Podman), a backlog manager (GitHub Issues or Beads), and a template, which scaffolds a ready-to-use prompt and `main.mts` suited to a specific workflow. If your project's `package.json` has `"type": "module"`, the file will be named `main.ts` instead. Five templates are available:
+`sandcastle init` prompts you to choose a sandbox provider (Docker or Podman), a backlog manager (GitHub Issues, Beads, or Linear), and a template, which scaffolds a ready-to-use prompt and `main.mts` suited to a specific workflow. If your project's `package.json` has `"type": "module"`, the file will be named `main.ts` instead. Six templates are available:
 
 | Template                       | Description                                                               |
 | ------------------------------ | ------------------------------------------------------------------------- |
 | `blank`                        | Bare scaffold — write your own prompt and orchestration                   |
-| `simple-loop`                  | Picks GitHub issues one by one and closes them                            |
+| `simple-loop`                  | Picks backlog tasks one by one and closes them                            |
 | `sequential-reviewer`          | Implements issues one by one, with a code review step after each          |
 | `parallel-planner`             | Plans parallelizable issues, executes on separate branches, then merges   |
 | `parallel-planner-with-review` | Plans parallelizable issues, executes with per-branch review, then merges |
+| `linear-webhook-worker`        | Starts a Linear webhook listener for issues moved into In Progress        |
 
 Select a template during `sandcastle init` when prompted, or re-run init in a fresh repo to try a different one.
+
+### Linear webhook worker
+
+Select the `Linear` backlog manager and the `linear-webhook-worker` template when you want Linear to push tasks to Sandcastle. The generated worker exposes `POST /linear/webhook`, verifies Linear's `Linear-Signature` header, filters to the configured team and In Progress status, claims the issue, and runs the agent on a branch named from the Linear issue identifier.
+
+Setup:
+
+1. Run `sandcastle init`, choose `Linear`, then choose `linear-webhook-worker`.
+2. Copy `.sandcastle/.env.example` to `.sandcastle/.env`.
+3. Fill in `LINEAR_API_KEY`, `LINEAR_WEBHOOK_SECRET`, `LINEAR_TEAM_KEY`, and optionally `LINEAR_AGENT_USER_ID`.
+4. Set `LINEAR_IN_PROGRESS_STATUS` and `LINEAR_DONE_STATUS` if your workflow uses custom status names.
+5. Run the generated `.sandcastle/main.ts` or `.mts` file and expose `http://localhost:8787/linear/webhook` to Linear with a tunnel or a deployed service.
+6. In Linear API settings, create an Issue webhook that points at `/linear/webhook`.
+7. Move an issue in the configured team to the configured In Progress status.
+
+When the worker accepts a webhook, it responds quickly and runs the Sandcastle agent asynchronously. Duplicate Linear deliveries are recorded in `.sandcastle/linear-deliveries.json`, and duplicate in-process issue starts are ignored.
 
 ## CLI commands
 
@@ -1109,7 +1126,7 @@ The `.sandcastle/Dockerfile` controls the sandbox environment. The default templ
 
 - **Node.js 22** (base image)
 - **git**, **curl**, **jq** (system dependencies)
-- **GitHub CLI** (`gh`)
+- Backlog manager tools selected during `sandcastle init` (`gh` for GitHub Issues, Beads tools for Beads, or no extra tools for Linear)
 - **Claude Code CLI**
 - A non-root `agent` user (required — Claude runs as this user)
 
@@ -1117,7 +1134,7 @@ When customizing the Dockerfile, ensure you keep:
 
 - A non-root user (the default `agent` user) for Claude to run as
 - `git` (required for commits and branch operations)
-- `gh` (required for issue fetching)
+- the selected backlog manager tooling (required for task fetching from generated prompts)
 - Claude Code CLI installed and on PATH
 
 Add your project-specific dependencies (e.g., language runtimes, build tools) to the Dockerfile as needed.

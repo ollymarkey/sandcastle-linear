@@ -1141,10 +1141,11 @@ describe("InitService scaffold", () => {
   // --- Backlog manager ---
 
   describe("Backlog manager registry", () => {
-    it("listBacklogManagers returns github-issues and beads", () => {
+    it("listBacklogManagers returns github-issues, beads, and linear", () => {
       const managers = listBacklogManagers();
       expect(managers.some((m) => m.name === "github-issues")).toBe(true);
       expect(managers.some((m) => m.name === "beads")).toBe(true);
+      expect(managers.some((m) => m.name === "linear")).toBe(true);
     });
 
     it("getBacklogManager returns github-issues entry with expected templateArgs", () => {
@@ -1187,6 +1188,32 @@ describe("InitService scaffold", () => {
       expect(manager!.templateArgs.BACKLOG_MANAGER_TOOLS).toContain(
         "dpkg-architecture -qDEB_HOST_MULTIARCH",
       );
+    });
+
+    it("getBacklogManager returns linear entry with expected templateArgs", () => {
+      const manager = getBacklogManager("linear");
+      expect(manager).toBeDefined();
+      expect(manager!.label).toBe("Linear");
+      expect(manager!.templateArgs.LIST_TASKS_COMMAND).toBe(
+        "node .sandcastle/linear-cli.mjs list-ready",
+      );
+      expect(manager!.templateArgs.VIEW_TASK_COMMAND).toContain(
+        "linear-cli.mjs view",
+      );
+      expect(manager!.templateArgs.CLOSE_TASK_COMMAND).toContain(
+        "linear-cli.mjs close",
+      );
+      expect(manager!.templateArgs.BACKLOG_MANAGER_TOOLS).toContain(
+        "No additional CLI tools",
+      );
+      expect(manager!.envExample).toContain("LINEAR_API_KEY=");
+      expect(manager!.envExample).toContain("LINEAR_WEBHOOK_SECRET=");
+      expect(manager!.envExample).toContain("LINEAR_TEAM_KEY=");
+      expect(manager!.envExample).toContain(
+        "LINEAR_IN_PROGRESS_STATUS=In Progress",
+      );
+      expect(manager!.envExample).toContain("LINEAR_DONE_STATUS=Done");
+      expect(manager!.envExample).toContain("LINEAR_AGENT_USER_ID=");
     });
 
     it("getBacklogManager returns undefined for unknown manager", () => {
@@ -1288,6 +1315,113 @@ describe("InitService scaffold", () => {
       // Should default to github-issues and replace placeholders
       expect(prompt).toContain("gh issue list");
       expect(prompt).not.toContain("{{LIST_TASKS_COMMAND}}");
+    });
+
+    it("linear-webhook-worker appears in listTemplates()", () => {
+      const templates = listTemplates();
+      expect(templates.some((t) => t.name === "linear-webhook-worker")).toBe(
+        true,
+      );
+    });
+
+    it("linear-webhook-worker with linear produces worker and helper files", async () => {
+      const dir = await makeDir();
+      await runScaffold(dir, {
+        templateName: "linear-webhook-worker",
+        backlogManager: getBacklogManager("linear"),
+      });
+
+      const configDir = join(dir, ".sandcastle");
+      const { access } = await import("node:fs/promises");
+
+      await expect(
+        access(join(configDir, "main.mts")),
+      ).resolves.toBeUndefined();
+      await expect(
+        access(join(configDir, "implement-prompt.md")),
+      ).resolves.toBeUndefined();
+      await expect(
+        access(join(configDir, "linear-client.mjs")),
+      ).resolves.toBeUndefined();
+      await expect(
+        access(join(configDir, "linear-cli.mjs")),
+      ).resolves.toBeUndefined();
+      await expect(
+        access(join(configDir, "linear-webhook.mjs")),
+      ).resolves.toBeUndefined();
+    });
+
+    it("linear-webhook-worker main.mts starts a Linear webhook worker", async () => {
+      const dir = await makeDir();
+      await runScaffold(dir, {
+        templateName: "linear-webhook-worker",
+        backlogManager: getBacklogManager("linear"),
+      });
+
+      const main = await readFile(
+        join(dir, ".sandcastle", "main.mts"),
+        "utf-8",
+      );
+      expect(main).toContain('"@ai-hero/sandcastle"');
+      expect(main).toContain("createServer");
+      expect(main).toContain("/linear/webhook");
+      expect(main).toContain("linear-signature");
+      expect(main).toContain('branchStrategy: { type: "branch", branch }');
+      expect(main).toContain("TASK_ID: issue.identifier");
+      expect(main).toContain("ISSUE_TITLE: issue.title");
+      expect(main).toContain("BRANCH: branch");
+      expect(main).toContain("linear-deliveries.json");
+    });
+
+    it("linear-webhook-worker implement prompt substitutes Linear view command", async () => {
+      const dir = await makeDir();
+      await runScaffold(dir, {
+        templateName: "linear-webhook-worker",
+        backlogManager: getBacklogManager("linear"),
+      });
+
+      const prompt = await readFile(
+        join(dir, ".sandcastle", "implement-prompt.md"),
+        "utf-8",
+      );
+      expect(prompt).toContain("node .sandcastle/linear-cli.mjs view");
+      expect(prompt).toContain("{{TASK_ID}}");
+      expect(prompt).toContain("{{ISSUE_TITLE}}");
+      expect(prompt).toContain("{{BRANCH}}");
+      expect(prompt).not.toContain("{{VIEW_TASK_COMMAND}}");
+    });
+
+    it("linear backlog manager generates Linear env vars without GH_TOKEN", async () => {
+      const dir = await makeDir();
+      await runScaffold(dir, {
+        templateName: "linear-webhook-worker",
+        backlogManager: getBacklogManager("linear"),
+      });
+
+      const envExample = await readFile(
+        join(dir, ".sandcastle", ".env.example"),
+        "utf-8",
+      );
+      expect(envExample).toContain("LINEAR_API_KEY=");
+      expect(envExample).toContain("LINEAR_WEBHOOK_SECRET=");
+      expect(envExample).toContain("LINEAR_TEAM_KEY=");
+      expect(envExample).not.toContain("GH_TOKEN=");
+    });
+
+    it("linear backlog manager does not install GitHub CLI or Beads tools", async () => {
+      const dir = await makeDir();
+      await runScaffold(dir, {
+        backlogManager: getBacklogManager("linear"),
+      });
+
+      const dockerfile = await readFile(
+        join(dir, ".sandcastle", "Dockerfile"),
+        "utf-8",
+      );
+      expect(dockerfile).toContain("Linear backlog manager");
+      expect(dockerfile).not.toContain("GitHub CLI");
+      expect(dockerfile).not.toContain("beads");
+      expect(dockerfile).not.toContain("{{BACKLOG_MANAGER_TOOLS}}");
     });
 
     // --- sequential-reviewer ---
